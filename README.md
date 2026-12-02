@@ -13,9 +13,14 @@ repo/environment variables.
 | `restart-stack` | restart-stack.yml: removes the stack and redeploys it with the image it was running |
 | `ssl-renew` | maintenance.yml |
 | `observer` | observer.yml: Prometheus, Loki, Grafana and exporters next to the stack (see [Observer](#observer)) |
+| `inject-passwords` | deploy.yml: fills `db_password` and `admin_passwd` into the config before it reaches the server |
+| `rotate-passwords` | rotate_passwords.yml: sets a new Odoo database password with the rest of the stack stopped, and renders it and the master password into the live config |
 
 `bin/odoo-run` clones image, network and mounts from the live `<stack>_odoo` service, so no
 workflow names a network or volume.
+
+Both password actions take the secret `ODOO_DB_PASSWORD` and the variable `ODOO_ADMIN_PASSWD`; the repo keeps
+the two keys blank in its config, and `bin/inject-passwords` is the one place that fills them in.
 
 ## Where the image is built
 

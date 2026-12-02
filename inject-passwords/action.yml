@@ -1,0 +1,38 @@
+name: Inject Odoo passwords
+description: Fill db_password and admin_passwd into the checkout's Odoo config before it is copied to the server, once the password is known to log in to the running database.
+inputs:
+  stack:
+    description: Swarm stack name
+    required: true
+  db-password:
+    description: secrets.ODOO_DB_PASSWORD
+    required: true
+  admin-passwd:
+    description: vars.ODOO_ADMIN_PASSWD
+    required: true
+  conf:
+    description: Space-separated config files under config/ that carry the passwords (default odoo.conf)
+  network:
+    description: Overlay network the check container joins (default odoo_swarm)
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        STACK: ${{ inputs.stack }}
+        DB_PASSWORD: ${{ inputs.db-password }}
+        ADMIN_PASSWD: ${{ inputs.admin-passwd }}
+        CONF: ${{ inputs.conf || 'odoo.conf' }}
+        NETWORK: ${{ inputs.network }}
+      run: |
+        set -euo pipefail
+        bin=$GITHUB_ACTION_PATH/../bin
+        files=()
+        for c in $CONF; do files+=("config/$c"); done
+        bash "$bin/inject-passwords" "${files[@]}"
+
+        # A password the database rejects would take Odoo down with this deploy, so it stops here, before
+        # anything reaches the server. A first deploy has no database to ask yet.
+        if docker service inspect "${STACK}_odoo" >/dev/null 2>&1; then
+            bash "$bin/check-db-login" "$STACK" "$(sed -nE 's/^db_user *= *//p' config/odoo.conf)"
+        fi

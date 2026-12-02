@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# usage: DB_PASSWORD=… check-db-login <stack> <db user>
+set -euo pipefail
+here=$(dirname "$0")
+for _ in $(seq 60); do
+    bash "$here/odoo-run" "$1" pg_isready -h db -q && break
+    sleep 2
+done
+PGPASSWORD=$DB_PASSWORD ODOO_RUN_ARGS="${ODOO_RUN_ARGS:-} -e PGPASSWORD" \
+    bash "$here/odoo-run" "$1" psql -h db -U "$2" -d postgres -Atqc 'select 1' >/dev/null \
+    || { echo "::error::ODOO_DB_PASSWORD does not log in as $2 on ${1}_db" >&2; exit 1; }

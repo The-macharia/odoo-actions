@@ -1,0 +1,74 @@
+name: Rotate Odoo passwords
+description: Set a new Postgres password on Odoo's login and render it and the master password into the live config, with every other service of the stack stopped.
+inputs:
+  stack:
+    description: Swarm stack name
+    required: true
+  db-password:
+    description: secrets.ODOO_DB_PASSWORD, as just regenerated
+    required: true
+  admin-passwd:
+    description: vars.ODOO_ADMIN_PASSWD, as just regenerated
+    required: true
+  fingerprint:
+    description: First 12 hex of sha256("<db-password> <admin-passwd>") from the job that generated them
+    required: true
+  conf:
+    description: Space-separated config files in the mounted config directory that carry the passwords (default odoo.conf)
+  network:
+    description: Overlay network the check container joins (default odoo_swarm)
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        STACK: ${{ inputs.stack }}
+        DB_PASSWORD: ${{ inputs.db-password }}
+        ADMIN_PASSWD: ${{ inputs.admin-passwd }}
+        FINGERPRINT: ${{ inputs.fingerprint }}
+        CONF: ${{ inputs.conf || 'odoo.conf' }}
+        NETWORK: ${{ inputs.network }}
+      run: |
+        set -euo pipefail
+        bin=$GITHUB_ACTION_PATH/../bin
+        fail() { echo "::error::$*"; exit 1; }
+
+        # A job can start with the values from before they were regenerated. Nothing has changed when that
+        # happens, and "Re-run failed jobs" picks up the new ones.
+        [ "$(printf '%s %s' "$DB_PASSWORD" "$ADMIN_PASSWD" | sha256sum | cut -c1-12)" = "$FINGERPRINT" ] \
+            || fail "this job got the passwords from before they were regenerated; re-run the failed job"
+
+        conf_dir=$(docker service inspect "${STACK}_odoo" \
+            --format '{{range .Spec.TaskTemplate.ContainerSpec.Mounts}}{{if eq .Target "/etc/odoo"}}{{.Source}}{{end}}{{end}}')
+        [ -f "$conf_dir/odoo.conf" ] || fail "${STACK}_odoo has no odoo.conf bind-mounted at /etc/odoo"
+        db=$(docker ps -q -f "label=com.docker.swarm.service.name=${STACK}_db" | head -n1)
+        [ -n "$db" ] || fail "no running ${STACK}_db container"
+        user=$(sed -nE 's/^db_user *= *//p' "$conf_dir/odoo.conf")
+
+        # rendered before anything stops, so a bad value fails with the stack untouched
+        new=$(mktemp -d -p "$RUNNER_TEMP")
+        trap 'rm -rf "$new"' EXIT
+        for c in $CONF; do cp "$conf_dir/$c" "$new/$c"; done
+        (cd "$new" && bash "$bin/inject-passwords" $CONF)
+
+        stop=() start=()
+        for s in $(docker stack services "$STACK" --format '{{.Name}}'); do
+            r=$(docker service inspect "$s" --format '{{if .Spec.Mode.Replicated}}{{.Spec.Mode.Replicated.Replicas}}{{end}}')
+            if [ "$s" = "${STACK}_db" ] || [ -z "$r" ]; then continue; fi
+            stop+=("$s=0") start+=("$s=$r")
+        done
+        # As in module-upgrade, a cancel SIGKILLs everything but this shell, and the trap brings the stack back.
+        trap 'rm -rf "$new"; [ ${#start[@]} -eq 0 ] || docker service scale --detach=false "${start[@]}" >/dev/null' EXIT
+        trap 'exit 130' INT TERM
+        [ ${#stop[@]} -eq 0 ] || docker service scale --detach=false "${stop[@]}" >/dev/null
+
+        # As the superuser, over the container's socket, which takes no password. This is the only commit
+        # point: a failure before it leaves everything as it was, and a re-run after it converges.
+        docker exec -i "$db" sh -c 'exec psql -X -q -v ON_ERROR_STOP=1 -U "${POSTGRES_USER:-postgres}" -d postgres "$@"' psql \
+            -v u="$user" -v pw="$DB_PASSWORD" <<'SQL'
+        -- pg_stat_statements would otherwise keep the statement, password included, where the observer reads it
+        SET pg_stat_statements.track_utility = off;
+        ALTER ROLE :"u" PASSWORD :'pw';
+        SQL
+        for c in $CONF; do cp "$new/$c" "$conf_dir/$c"; done
+        bash "$bin/check-db-login" "$STACK" "$user"
