@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# usage: STACK=… DB_PASSWORD=… ADMIN_PASSWD=… [CONF=…] [NETWORK=…] inject-and-check, from the checkout
+set -euo pipefail
+bin=$(dirname "$0")
+files=()
+for c in ${CONF:-odoo.conf}; do files+=("config/$c"); done
+bash "$bin/inject-passwords" "${files[@]}"
+
+# A password the database rejects would take Odoo down with this deploy, so it stops here, before
+# anything reaches the server. A first deploy has no database to ask yet.
+if docker service inspect "${STACK}_odoo" >/dev/null 2>&1; then
+    bash "$bin/check-db-login" "$STACK" "$(sed -nE 's/^db_user *= *//p' config/odoo.conf)"
+fi

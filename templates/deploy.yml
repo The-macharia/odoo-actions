@@ -51,6 +51,8 @@ jobs:
           project-dir: ${{ vars.PROJECT_DIR }}
           docker-user: ${{ secrets.DOCKER_USER }}
           docker-pat: ${{ secrets.DOCKER_PAT }}
+          db-password: ${{ secrets.ODOO_DB_PASSWORD }}
+          admin-passwd: ${{ vars.ODOO_ADMIN_PASSWD }}
 
   upgrade:
     needs: deploy

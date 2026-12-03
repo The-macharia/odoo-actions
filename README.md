@@ -14,13 +14,15 @@ repo/environment variables.
 | `ssl-renew` | maintenance.yml |
 | `observer` | observer.yml: Prometheus, Loki, Grafana and exporters next to the stack (see [Observer](#observer)) |
 | `inject-passwords` | deploy.yml: fills `db_password` and `admin_passwd` into the config before it reaches the server |
-| `rotate-passwords` | rotate_passwords.yml: sets a new Odoo database password with the rest of the stack stopped, and renders it and the master password into the live config |
+| `rotate-passwords` | rotate-passwords.yml: sets a new Odoo database password with the rest of the stack stopped, and renders it and the master password into the live config |
 
 `bin/odoo-run` clones image, network and mounts from the live `<stack>_odoo` service, so no
 workflow names a network or volume.
 
-Both password actions take the secret `ODOO_DB_PASSWORD` and the variable `ODOO_ADMIN_PASSWD`; the repo keeps
-the two keys blank in its config, and `bin/inject-passwords` is the one place that fills them in.
+Both password actions, and `deploy` when given `db-password`, take the secret `ODOO_DB_PASSWORD` and the variable
+`ODOO_ADMIN_PASSWD`; the repo keeps the two keys blank in its config, and `bin/inject-passwords` is the one place that
+fills them in. rotate-passwords.yml writes both to the environment it runs for. To take a client's passwords out of its
+repo: add rotate-passwords.yml and the deploy.yml inputs, run Rotate Passwords, then blank both keys in the config.
 
 ## Where the image is built
 
@@ -58,6 +60,7 @@ Environments `production` (branch `main` only) and `stage`, each with:
 | `COMPOSE_FILE` | `stage-compose.yml` | `docker-compose.yml` |
 | `PROJECT_DIR` | `/home/odoo/stage` | `/home/odoo/odoo` |
 | `BACKUP_DIR` | | `/home/odoo/backups` |
+| `DB_STACK` | `odoo` | the stack itself; set when this stack uses another stack's Postgres |
 | `TELEGRAM_CHAT_ID` | `-1001234567890` | unset: backups post no notices |
 
 Do not add required reviewers to `production`: scheduled backups and maintenance run in it and

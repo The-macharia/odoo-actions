@@ -24,15 +24,4 @@ runs:
         ADMIN_PASSWD: ${{ inputs.admin-passwd }}
         CONF: ${{ inputs.conf || 'odoo.conf' }}
         NETWORK: ${{ inputs.network }}
-      run: |
-        set -euo pipefail
-        bin=$GITHUB_ACTION_PATH/../bin
-        files=()
-        for c in $CONF; do files+=("config/$c"); done
-        bash "$bin/inject-passwords" "${files[@]}"
-
-        # A password the database rejects would take Odoo down with this deploy, so it stops here, before
-        # anything reaches the server. A first deploy has no database to ask yet.
-        if docker service inspect "${STACK}_odoo" >/dev/null 2>&1; then
-            bash "$bin/check-db-login" "$STACK" "$(sed -nE 's/^db_user *= *//p' config/odoo.conf)"
-        fi
+      run: bash "$GITHUB_ACTION_PATH/../bin/inject-and-check"

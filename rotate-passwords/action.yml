@@ -13,6 +13,8 @@ inputs:
   fingerprint:
     description: First 12 hex of sha256("<db-password> <admin-passwd>") from the job that generated them
     required: true
+  db-stack:
+    description: Stack whose db service holds the database, when the stack uses another stack's Postgres (default the stack itself)
   conf:
     description: Space-separated config files in the mounted config directory that carry the passwords (default odoo.conf)
   network:
@@ -23,6 +25,7 @@ runs:
     - shell: bash
       env:
         STACK: ${{ inputs.stack }}
+        DB_STACK: ${{ inputs.db-stack || inputs.stack }}
         DB_PASSWORD: ${{ inputs.db-password }}
         ADMIN_PASSWD: ${{ inputs.admin-passwd }}
         FINGERPRINT: ${{ inputs.fingerprint }}
@@ -41,8 +44,8 @@ runs:
         conf_dir=$(docker service inspect "${STACK}_odoo" \
             --format '{{range .Spec.TaskTemplate.ContainerSpec.Mounts}}{{if eq .Target "/etc/odoo"}}{{.Source}}{{end}}{{end}}')
         [ -f "$conf_dir/odoo.conf" ] || fail "${STACK}_odoo has no odoo.conf bind-mounted at /etc/odoo"
-        db=$(docker ps -q -f "label=com.docker.swarm.service.name=${STACK}_db" | head -n1)
-        [ -n "$db" ] || fail "no running ${STACK}_db container"
+        db=$(docker ps -q -f "label=com.docker.swarm.service.name=${DB_STACK}_db" | head -n1)
+        [ -n "$db" ] || fail "no running ${DB_STACK}_db container"
         user=$(sed -nE 's/^db_user *= *//p' "$conf_dir/odoo.conf")
 
         # rendered before anything stops, so a bad value fails with the stack untouched
